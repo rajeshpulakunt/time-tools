@@ -2,6 +2,19 @@ import { useState, useEffect } from "react";
 
 const timezones = Intl.supportedValuesOf("timeZone");
 
+const majorCities = [
+  { name: "New York", tz: "America/New_York" },
+  { name: "London", tz: "Europe/London" },
+  { name: "Dubai", tz: "Asia/Dubai" },
+  { name: "Mumbai", tz: "Asia/Kolkata" },
+  { name: "Singapore", tz: "Asia/Singapore" },
+  { name: "Tokyo", tz: "Asia/Tokyo" },
+  { name: "Sydney", tz: "Australia/Sydney" },
+  { name: "Los Angeles", tz: "America/Los_Angeles" },
+  { name: "Berlin", tz: "Europe/Berlin" },
+  { name: "Toronto", tz: "America/Toronto" }
+];
+
 export default function Timezone() {
   const [time, setTime] = useState("");
   const [search, setSearch] = useState("");
@@ -9,6 +22,9 @@ export default function Timezone() {
   const [result, setResult] = useState("");
   const [live, setLive] = useState("");
   const [favorites, setFavorites] = useState([]);
+  const [cityTimes, setCityTimes] = useState({});
+  const [meetingTime, setMeetingTime] = useState("");
+  const [meetingResult, setMeetingResult] = useState("");
 
   // Load favorites
   useEffect(() => {
@@ -16,82 +32,85 @@ export default function Timezone() {
     setFavorites(saved);
   }, []);
 
-  // Auto detect timezone
+  // Auto detect TZ
   useEffect(() => {
     const userTZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
     setToTZ(userTZ);
   }, []);
 
-  // Real-time clock
+  // Real-time selected TZ
   useEffect(() => {
     const interval = setInterval(() => {
-      const now = new Date();
-
-      const formatted = new Intl.DateTimeFormat("en-US", {
-        timeZone: toTZ,
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      }).format(now);
-
-      setLive(formatted);
+      setLive(
+        new Intl.DateTimeFormat("en-US", {
+          timeZone: toTZ,
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit"
+        }).format(new Date())
+      );
     }, 1000);
 
     return () => clearInterval(interval);
   }, [toTZ]);
 
-  // Load from URL
+  // Major cities live time
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const timeParam = params.get("time");
-    const tzParam = params.get("to");
+    const interval = setInterval(() => {
+      const updated = {};
+      majorCities.forEach(city => {
+        updated[city.name] = new Intl.DateTimeFormat("en-US", {
+          timeZone: city.tz,
+          hour: "2-digit",
+          minute: "2-digit"
+        }).format(new Date());
+      });
+      setCityTimes(updated);
+    }, 1000);
 
-    if (timeParam) setTime(timeParam);
-    if (tzParam) setToTZ(tzParam);
-
-    if (timeParam && tzParam) {
-      const date = new Date(timeParam);
-
-      const res = new Intl.DateTimeFormat("en-US", {
-        timeZone: tzParam,
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      }).format(date);
-
-      setResult(res);
-    }
+    return () => clearInterval(interval);
   }, []);
 
-  const filtered = timezones.filter((tz) =>
-    tz.toLowerCase().includes(search.toLowerCase())
+  // URL load
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const t = params.get("time");
+    const tz = params.get("to");
+
+    if (t) setTime(t);
+    if (tz) setToTZ(tz);
+  }, []);
+
+  const filtered = timezones.filter(t =>
+    t.toLowerCase().includes(search.toLowerCase())
   );
 
   const convert = () => {
-    if (!time) return;
-
-    const date = new Date(time);
-
     const res = new Intl.DateTimeFormat("en-US", {
       timeZone: toTZ,
-      year: "numeric",
-      month: "short",
-      day: "numeric",
       hour: "2-digit",
-      minute: "2-digit",
-    }).format(date);
+      minute: "2-digit"
+    }).format(new Date(time));
 
     setResult(res);
 
-    // Update URL
-    const params = new URLSearchParams({
-      time,
-      to: toTZ,
-    });
-
+    const params = new URLSearchParams({ time, to: toTZ });
     window.history.replaceState({}, "", `?${params}`);
+  };
+
+  const copy = async () => {
+    await navigator.clipboard.writeText(result);
+    alert("Copied ✅");
+  };
+
+  const share = async () => {
+    const url = window.location.href;
+    try {
+      await navigator.share({ url });
+    } catch {
+      await navigator.clipboard.writeText(url);
+      alert("Link copied 🔗");
+    }
   };
 
   const addFav = () => {
@@ -101,115 +120,77 @@ export default function Timezone() {
   };
 
   const removeFav = (tz) => {
-    const updated = favorites.filter((f) => f !== tz);
+    const updated = favorites.filter(f => f !== tz);
     setFavorites(updated);
     localStorage.setItem("favorites", JSON.stringify(updated));
   };
 
-  const copyToClipboard = async () => {
-    if (!result) return;
-    await navigator.clipboard.writeText(result);
-    alert("Copied ✅");
-  };
+  const planMeeting = () => {
+    const zones = ["Asia/Kolkata", "America/New_York", "Europe/London"];
 
-  const shareLink = async () => {
-    const url = window.location.href;
+    const results = zones.map(z =>
+      `${z.split("/")[1]}: ` +
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: z,
+        hour: "2-digit",
+        minute: "2-digit"
+      }).format(new Date(meetingTime))
+    );
 
-    try {
-      await navigator.share({
-        title: "Timezone Converter",
-        text: "Check this time",
-        url,
-      });
-    } catch {
-      await navigator.clipboard.writeText(url);
-      alert("Link copied 🔗");
-    }
+    setMeetingResult(results.join(" | "));
   };
 
   return (
     <div className="flex justify-center mt-10 px-4">
-      <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md">
+      <div className="bg-white p-6 rounded-2xl shadow-xl w-full max-w-md">
 
-        <h2 className="text-xl font-bold mb-2 text-center">
-          ⏰ Timezone Converter
-        </h2>
+        <h2 className="text-center font-bold text-xl">⏰ Timezone Tool</h2>
 
-        <p className="text-center text-green-600 mb-3">
-          Live ({toTZ}): {live}
-        </p>
+        <p className="text-center text-green-600">Live ({toTZ}): {live}</p>
 
-        <input
-          type="datetime-local"
-          className="w-full border p-3 rounded-lg mb-3"
-          value={time}
-          onChange={(e) => setTime(e.target.value)}
-        />
+        <input type="datetime-local" onChange={(e)=>setTime(e.target.value)} className="w-full border p-2 my-2"/>
 
-        <input
-          placeholder="Search timezone..."
-          className="w-full border p-3 rounded-lg mb-2"
-          onChange={(e) => setSearch(e.target.value)}
-        />
+        <input placeholder="Search..." onChange={(e)=>setSearch(e.target.value)} className="w-full border p-2"/>
 
-        <select
-          size="8"
-          className="w-full border rounded-lg mb-3"
-          onChange={(e) => setToTZ(e.target.value)}
-        >
-          {filtered.map((tz) => (
-            <option key={tz}>{tz}</option>
-          ))}
+        <select size="6" onChange={(e)=>setToTZ(e.target.value)} className="w-full border my-2">
+          {filtered.map(t => <option key={t}>{t}</option>)}
         </select>
 
-        <button
-          onClick={convert}
-          className="w-full bg-indigo-600 text-white py-3 rounded-lg mb-2"
-        >
-          Convert
-        </button>
-
-        <button
-          onClick={addFav}
-          className="w-full bg-gray-200 py-2 rounded-lg"
-        >
-          ⭐ Add Favorite
-        </button>
+        <button onClick={convert} className="w-full bg-indigo-600 text-white py-2">Convert</button>
 
         {result && (
-          <div className="mt-4 text-center">
-            <p className="font-semibold">Converted: {result}</p>
-
-            <div className="flex justify-center gap-2 mt-2">
-              <button
-                onClick={copyToClipboard}
-                className="bg-green-500 text-white px-4 py-2 rounded-lg"
-              >
-                📋 Copy
-              </button>
-
-              <button
-                onClick={shareLink}
-                className="bg-blue-500 text-white px-4 py-2 rounded-lg"
-              >
-                🔗 Share
-              </button>
-            </div>
+          <div className="text-center mt-2">
+            <p>{result}</p>
+            <button onClick={copy}>📋</button>
+            <button onClick={share}>🔗</button>
           </div>
         )}
 
-        <div className="mt-4">
-          <h3 className="font-bold mb-2">⭐ Favorites</h3>
+        {/* Favorites */}
+        <button onClick={addFav} className="mt-2">⭐ Add</button>
 
-          <ul className="text-sm max-h-32 overflow-y-auto">
-            {favorites.map((f) => (
-              <li key={f} className="flex justify-between">
-                {f}
-                <button onClick={() => removeFav(f)}>❌</button>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <ul>
+          {favorites.map(f => (
+            <li key={f}>{f} <button onClick={()=>removeFav(f)}>❌</button></li>
+          ))}
+        </ul>
+
+        {/* Cities */}
+        <h3 className="mt-4 font-bold">🌍 Cities</h3>
+        {majorCities.map(c => (
+          <div key={c.name} className="flex justify-between">
+            <span>{c.name}</span>
+            <span>{cityTimes[c.name]}</span>
+          </div>
+        ))}
+
+        {/* Meeting */}
+        <h3 className="mt-4 font-bold">⏰ Meeting Planner</h3>
+        <input type="datetime-local" onChange={(e)=>setMeetingTime(e.target.value)} className="w-full border"/>
+        <button onClick={planMeeting} className="w-full bg-purple-600 text-white mt-2">Plan</button>
+
+        {meetingResult && <p className="text-sm mt-2">{meetingResult}</p>}
+
       </div>
     </div>
   );
